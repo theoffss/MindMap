@@ -47,10 +47,18 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  // A null byte makes fs.readFile throw synchronously, which would crash the whole process
+  if (decodedUrl.includes('\0')) {
+    res.statusCode = 400;
+    res.end('Bad Request');
+    return;
+  }
+
   let filePath = path.join(DIST_DIR, decodedUrl === '/' ? 'index.html' : decodedUrl);
 
-  // Prevent directory traversal
-  if (!filePath.startsWith(DIST_DIR)) {
+  // Prevent directory traversal: compare with the trailing separator, otherwise a sibling
+  // directory whose name starts with "dist" (e.g. "dist-ssr") would pass the check
+  if (filePath !== DIST_DIR && !filePath.startsWith(DIST_DIR + path.sep)) {
     res.statusCode = 403;
     res.end('Forbidden');
     return;
@@ -61,7 +69,7 @@ const server = http.createServer((req, res) => {
 
   fs.readFile(filePath, (err, content) => {
     if (err) {
-      if (err.code === 'ENOENT') {
+      if (err.code === 'ENOENT' || err.code === 'EISDIR') {
         // SPA Routing fallback
         fs.readFile(path.join(DIST_DIR, 'index.html'), (errIndex, contentIndex) => {
           if (errIndex) {

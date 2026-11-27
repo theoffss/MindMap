@@ -1,0 +1,77 @@
+# Unité systemd de MindMap : remplace PM2. Procédure : deploy/SYSTEMD.md.
+# Serveur de fichiers statiques (dist/) : il n'écrit rien, tout lui est en lecture seule.
+# Installation : sudo cp deploy/mindmap.service /etc/systemd/system/ ; sudo systemctl daemon-reload
+# Contrôle du durcissement : systemd-analyze security mindmap
+
+[Unit]
+Description=MindMap (carte mentale, fichiers statiques)
+Documentation=https://github.com/theoffss/MindMap
+After=network-online.target
+Wants=network-online.target
+# 10 échecs en 5 min arrêtent les relances
+StartLimitIntervalSec=300
+StartLimitBurst=10
+
+[Service]
+Type=exec
+User=mindmap
+Group=mindmap
+WorkingDirectory=/var/www/mindmap
+ExecStart=/usr/bin/node server.cjs
+# Changer PORT impose de changer aussi SocketBindAllow plus bas, et le pare-feu du serveur.
+Environment=NODE_ENV=production PORT=5010
+Restart=on-failure
+RestartSec=2
+# Aucune requête longue : arrêt immédiat
+KillMode=mixed
+TimeoutStopSec=5
+UMask=0077
+# Jamais d'image mémoire sur disque en cas de plantage
+LimitCORE=0
+
+# Ressources : environ 70 Mo au repos
+MemoryHigh=128M
+MemoryMax=256M
+MemorySwapMax=128M
+CPUWeight=50
+IOWeight=50
+TasksMax=64
+
+# --- Bac à sable ---
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+# Tout le système en lecture seule, /home et /root invisibles, /tmp privé
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+# Dans /var/www, seul le dossier de MindMap est visible, en lecture seule
+TemporaryFileSystem=/var/www:ro
+BindReadOnlyPaths=/var/www/mindmap
+# Inutiles au service, qui ne lit que server.cjs et dist/
+InaccessiblePaths=-/var/www/mindmap/.git -/var/www/mindmap/node_modules -/var/www/mindmap/src
+ProtectProc=invisible
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RemoveIPC=yes
+# Réseau : écoute permise sur le port 5010 seulement
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+SocketBindAllow=tcp:5010
+SocketBindDeny=any
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+# Un appel système filtré échoue (EPERM) au lieu de tuer le process
+SystemCallErrorNumber=EPERM
+# Volontairement absent : MemoryDenyWriteExecute=yes, incompatible avec le moteur JavaScript de Node (V8)
+
+[Install]
+WantedBy=multi-user.target
